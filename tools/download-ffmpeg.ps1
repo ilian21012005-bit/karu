@@ -33,7 +33,7 @@ function Get-ExpectedFfmpegSha256 {
     $checksumUrl = "$BaseUrl/checksums.sha256"
     $checksumFile = Join-Path $PSScriptRoot "ffmpeg-checksums.sha256"
     try {
-        Write-Output "Downloading $checksumUrl"
+        Write-Host "Downloading $checksumUrl"
         curl.exe -fsSL --retry 3 --retry-delay 2 -o $checksumFile $checksumUrl
         if ($LASTEXITCODE -ne 0 -or -not (Test-Path $checksumFile) -or (Get-Item $checksumFile).Length -eq 0) {
             throw "Telechargement de checksums.sha256 echoue (exit=$LASTEXITCODE)."

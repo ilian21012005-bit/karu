@@ -1,5 +1,10 @@
 # Karu
 
+[![CI](https://github.com/ilian21012005-bit/karu/actions/workflows/ci.yml/badge.svg)](https://github.com/ilian21012005-bit/karu/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ilian21012005-bit/karu?label=release)](https://github.com/ilian21012005-bit/karu/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+[![Windows 10/11 x64](https://img.shields.io/badge/Windows-10%2F11%20x64-0078D4)](https://github.com/ilian21012005-bit/karu/releases/latest)
+
 Replay des N dernières minutes (défaut 5 min) pour Windows, pensé pour Valorant.
 Encodeur **NVIDIA NVENC** : la puce dédiée travaille, le jeu n’est presque pas touché.
 

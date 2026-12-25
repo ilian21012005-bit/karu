@@ -109,3 +109,22 @@ Option : vérifier au démarrage.
 
 - Capture **écran** (ddagrab), jamais d’injection dans Valorant
 - Raccourci global via `RegisterHotKey` (pas de `WH_KEYBOARD_LL`)
+
+## Architecture
+
+![Architecture Karu](docs/architecture.svg)
+
+L’interface WPF est découpée en classes partielles par responsabilité (`MainWindow.xaml.cs`, `MainWindow.Capture.cs`, `MainWindow.ClipLibrary.cs`, `MainWindow.Playback.cs`, `MainWindow.Settings.cs`).
+
+---
+
+## English Summary
+
+**Karu** is a lightweight, zero-injection Windows replay buffer built with **.NET 8 (WPF)** and designed for Valorant:
+
+- **Hardware-encoded replay buffer**: Captures the screen via FFmpeg `ddagrab` + **NVIDIA NVENC** (`h264_nvenc`, 5-second MPEG-TS ring segments) and mixes game + microphone audio through **NAudio WASAPI** (`pipe:0` -> AAC 160 kbps).
+- **Safe process lifecycle**: Supervises child `ffmpeg.exe` processes inside a Win32 Job Object (`ChildProcessJob`) so no orphan encoder remains after exit or crash.
+- **Automatic highlights**: Runs `Windows.Media.Ocr` on the killfeed crop only while Valorant is focused (`GameForegroundMonitor`), tracks streaks with `KillStreakTracker` (3K / 4K / Ace), and schedules saves with `HighlightClipScheduler`.
+- **Clip library & playback**: Stores `.mp4` clips, sidecar `.json` metadata, and thumbnails under `Videos\Karu` (`ClipLibrary` + `PathSafety`), with in-app **LibVLC** review and copy/NVENC trim export.
+- **Anti-cheat friendly**: Uses desktop duplication (`ddagrab`) and `RegisterHotKey` — no DLL injection and no low-level keyboard hook (`WH_KEYBOARD_LL`).
+- **Quick dev commands**: `dotnet test` and `dotnet build src/Karu.App/Karu.App.csproj -c Release` (MIT license for Karu; bundled FFmpeg build is GPL — see [`NOTICE.md`](NOTICE.md)).

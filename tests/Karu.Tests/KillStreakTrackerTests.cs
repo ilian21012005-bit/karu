@@ -374,4 +374,145 @@ public class KillStreakTrackerTests
 
         Assert.DoesNotContain(events, e => e.Kind == KillfeedEventKind.LocalDeath);
     }
+
+    [Fact]
+    public void Double_kill_does_not_trigger_threshold_event()
+    {
+        var tracker = new KillStreakTracker();
+        var hits = new List<int>();
+        tracker.ThresholdReached += hits.Add;
+        var t0 = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        tracker.ObserveLine("me Vandal alpha", "me", t0);
+        tracker.ObserveLine("me Phantom bravo", "me", t0.AddSeconds(4));
+
+        Assert.Equal(2, tracker.Streak);
+        Assert.Equal(t0, tracker.FirstKillUtc);
+        Assert.Equal(t0.AddSeconds(4), tracker.LastKillUtc);
+        Assert.Empty(hits);
+    }
+
+    [Fact]
+    public void Sixth_kill_does_not_emit_extra_threshold_event()
+    {
+        var tracker = new KillStreakTracker();
+        var hits = new List<int>();
+        tracker.ThresholdReached += hits.Add;
+        var t0 = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        for (var i = 1; i <= 6; i++)
+        {
+            tracker.ObserveLine($"me Vandal foe{i}", "me", t0.AddSeconds(i * 2));
+        }
+
+        Assert.Equal(6, tracker.Streak);
+        Assert.Equal(new[] { 3, 4, 5 }, hits);
+    }
+
+    [Fact]
+    public void Idle_reset_boundary_keeps_streak_at_exact_limit_and_resets_after()
+    {
+        var tracker = new KillStreakTracker { IdleReset = TimeSpan.FromSeconds(10) };
+        var t0 = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        tracker.ObserveLine("me Vandal alpha", "me", t0);
+        tracker.ObserveLine("me Vandal bravo", "me", t0.AddSeconds(10));
+        Assert.Equal(2, tracker.Streak);
+        Assert.Equal(t0, tracker.FirstKillUtc);
+
+        var tReset = t0.AddSeconds(20).AddMilliseconds(1);
+        tracker.ObserveLine("me Vandal charlie", "me", tReset);
+        Assert.Equal(1, tracker.Streak);
+        Assert.Equal(tReset, tracker.FirstKillUtc);
+        Assert.Equal(tReset, tracker.LastKillUtc);
+    }
+
+    [Fact]
+    public void Reset_clears_streak_timestamps_and_seen_victims()
+    {
+        var tracker = new KillStreakTracker();
+        var t0 = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        tracker.ObserveLine("me Vandal alpha", "me", t0);
+        tracker.ObserveLine("me Vandal bravo", "me", t0.AddSeconds(2));
+        tracker.Reset();
+
+        Assert.Equal(0, tracker.Streak);
+        Assert.Equal(DateTime.MinValue, tracker.FirstKillUtc);
+        Assert.Equal(DateTime.MinValue, tracker.LastKillUtc);
+
+        tracker.ObserveLine("me Vandal alpha", "me", t0.AddSeconds(5));
+        Assert.Equal(1, tracker.Streak);
+    }
+
+    [Fact]
+    public void Death_clears_seen_victims_so_next_round_same_enemy_counts()
+    {
+        var tracker = new KillStreakTracker();
+        var t0 = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        tracker.ObserveLine("me Vandal alpha", "me", t0);
+        tracker.ObserveLine("enemy1 Phantom me", "me", t0.AddSeconds(3));
+        Assert.Equal(0, tracker.Streak);
+        Assert.Equal(DateTime.MinValue, tracker.FirstKillUtc);
+
+        tracker.ObserveLine("me Vandal alpha", "me", t0.AddSeconds(10));
+        Assert.Equal(1, tracker.Streak);
+    }
+
+    [Fact]
+    public void Duplicate_victim_with_minor_ocr_typo_is_deduplicated()
+    {
+        var tracker = new KillStreakTracker();
+        var t0 = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        tracker.ObserveLine("me Vandal mrsweaty", "me", t0);
+        tracker.ObserveLine("me Vandal mrweaty", "me", t0.AddSeconds(1));
+        Assert.Equal(1, tracker.Streak);
+    }
+
+    [Fact]
+    public void Seen_keys_rollover_after_forty_distinct_kills_keeps_counting()
+    {
+        var tracker = new KillStreakTracker();
+        var t0 = new DateTime(2026, 12, 25, 12, 0, 0, DateTimeKind.Utc);
+
+        for (var i = 1; i <= 45; i++)
+        {
+            tracker.ObserveLine($"me Vandal fo{i:00}", "me", t0.AddSeconds(i));
+        }
+
+        Assert.Equal(45, tracker.Streak);
+    }
+
+    [Theory]
+    [InlineData("", "me")]
+    [InlineData("   ", "me")]
+    [InlineData("me Vandal foe", "")]
+    [InlineData("me Vandal foe", "   ")]
+    public void Parser_and_tracker_ignore_blank_inputs(string text, string player)
+    {
+        Assert.Equal(KillfeedEventKind.None, KillfeedLineParser.Parse(text, player).Kind);
+        Assert.Empty(KillfeedLineParser.ExtractEvents(text, player));
+
+        var tracker = new KillStreakTracker();
+        tracker.ObserveOcrText(text, player, DateTime.UtcNow);
+        Assert.Equal(0, tracker.Streak);
+    }
+
+    [Theory]
+    [InlineData("ibtamehyperga SPECTATORS Alpha", "iblamehypergamy", "k:alpha")]
+    [InlineData("iblamehyperga SPECTATORS Bravo", "iblamehypergamy", "k:bravo")]
+    public void ExtractEvents_handles_long_player_name_ocr_typos_and_truncation(string ocrText, string player, string expectedKey)
+    {
+        var events = KillfeedLineParser.ExtractEvents(ocrText, player);
+        Assert.Contains(events, e => e.Kind == KillfeedEventKind.LocalKill && e.StableKey == expectedKey);
+    }
+
+    [Fact]
+    public void ExtractEvents_rejects_unrelated_player_name_outside_typo_threshold()
+    {
+        var events = KillfeedLineParser.ExtractEvents("completelydiff SPECTATORS Alpha", "iblamehypergamy");
+        Assert.Empty(events);
+    }
 }

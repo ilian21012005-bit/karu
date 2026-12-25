@@ -23,6 +23,11 @@ public static class ClipTrimService
             return (false, null, "Clip introuvable.");
         }
 
+        if (!double.IsFinite(startSeconds) || !double.IsFinite(endSeconds) || startSeconds < 0)
+        {
+            return (false, null, "Bornes de trim invalides.");
+        }
+
         if (endSeconds - startSeconds < 0.2)
         {
             return (false, null, "Trim trop court (min 0,2 s).");
@@ -32,7 +37,7 @@ public static class ClipTrimService
         var stem = Path.GetFileNameWithoutExtension(inputPath);
         var output = ClipFileNamer.MakeFullPath(dir, DateTime.Now, $"{stem}_trim");
 
-        var copyArgs = FfmpegArgumentBuilder.BuildTrimCopyArgs(inputPath, output, startSeconds, endSeconds);
+        var copyArgs = FfmpegArgumentBuilder.BuildTrimCopyArgumentList(inputPath, output, startSeconds, endSeconds);
         var copyOk = await RunFfmpegAsync(ffmpegPath, copyArgs, cancellationToken).ConfigureAwait(false);
         if (copyOk && File.Exists(output) && new FileInfo(output).Length > 1024)
         {
@@ -51,7 +56,7 @@ public static class ClipTrimService
             // ignore
         }
 
-        var reArgs = FfmpegArgumentBuilder.BuildTrimReencodeArgs(inputPath, output, startSeconds, endSeconds);
+        var reArgs = FfmpegArgumentBuilder.BuildTrimReencodeArgumentList(inputPath, output, startSeconds, endSeconds);
         var reOk = await RunFfmpegAsync(ffmpegPath, reArgs, cancellationToken).ConfigureAwait(false);
         if (reOk && File.Exists(output) && new FileInfo(output).Length > 1024)
         {
@@ -61,19 +66,22 @@ public static class ClipTrimService
         return (false, null, "Échec du trim ffmpeg.");
     }
 
-    private static async Task<bool> RunFfmpegAsync(string ffmpegPath, string args, CancellationToken token)
+    private static async Task<bool> RunFfmpegAsync(string ffmpegPath, IReadOnlyList<string> args, CancellationToken token)
     {
         try
         {
             var psi = new ProcessStartInfo
             {
                 FileName = ffmpegPath,
-                Arguments = args,
                 UseShellExecute = false,
                 RedirectStandardError = true,
                 RedirectStandardOutput = true,
                 CreateNoWindow = true
             };
+            foreach (var arg in args)
+            {
+                psi.ArgumentList.Add(arg);
+            }
 
             using var process = Process.Start(psi);
             if (process is null)

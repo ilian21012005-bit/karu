@@ -181,17 +181,26 @@ public static class ConfigStore
             return missing;
         }
 
-        var json = File.ReadAllText(path);
-        var hadOnboardingKey = json.Contains("onboardingCompleted", StringComparison.OrdinalIgnoreCase);
-        var loaded = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions) ?? AppConfig.CreateDefault();
-        // Anciennes configs sans la clé : ne pas forcer l’onboarding.
-        if (!hadOnboardingKey)
+        try
         {
-            loaded.OnboardingCompleted = true;
-        }
+            var json = File.ReadAllText(path);
+            var hadOnboardingKey = json.Contains("onboardingCompleted", StringComparison.OrdinalIgnoreCase);
+            var loaded = JsonSerializer.Deserialize<AppConfig>(json, JsonOptions) ?? AppConfig.CreateDefault();
+            // Anciennes configs sans la clé : ne pas forcer l’onboarding.
+            if (!hadOnboardingKey)
+            {
+                loaded.OnboardingCompleted = true;
+            }
 
-        loaded.Clamp();
-        return loaded;
+            loaded.Clamp();
+            return loaded;
+        }
+        catch (JsonException)
+        {
+            var fallback = AppConfig.CreateDefault();
+            fallback.Clamp();
+            return fallback;
+        }
     }
 
     public static void Save(string path, AppConfig config)
@@ -204,8 +213,25 @@ public static class ConfigStore
         }
 
         var json = JsonSerializer.Serialize(config, JsonOptions);
-        var temp = path + ".tmp";
-        File.WriteAllText(temp, json);
-        File.Move(temp, path, overwrite: true);
+        var temp = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temp, json);
+            File.Move(temp, path, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temp))
+                {
+                    File.Delete(temp);
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
     }
 }

@@ -71,30 +71,40 @@ public sealed class AudioCaptureService : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
-        {
-            return;
-        }
-
-        _disposed = true;
-        try { _enumerator.UnregisterEndpointNotificationCallback(_notifications); } catch { /* ignore */ }
-        _debounce.Dispose();
         lock (_gate)
         {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _disposed = true;
             TearDownUnlocked();
         }
 
+        try { _enumerator.UnregisterEndpointNotificationCallback(_notifications); } catch { /* ignore */ }
+        _debounce.Dispose();
         _enumerator.Dispose();
     }
 
     private void ScheduleRebuild()
     {
-        if (_disposed)
+        lock (_gate)
         {
-            return;
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        _debounce.Change(400, Timeout.Infinite);
+            try
+            {
+                _debounce.Change(400, Timeout.Infinite);
+            }
+            catch (ObjectDisposedException)
+            {
+                // shutdown race
+            }
+        }
     }
 
     private void RebuildSafe() => Rebuild(force: false);
@@ -138,13 +148,13 @@ public sealed class AudioCaptureService : IDisposable
                     _loopback = new WasapiLoopbackCapture();
                     _gameBuffer = CreateBuffer(_loopback.WaveFormat);
                     _loopback.DataAvailable += OnLoopbackData;
-                    _loopback.RecordingStopped += (_, _) => ScheduleRebuild();
+                    _loopback.RecordingStopped += OnCaptureStopped;
                     _loopback.StartRecording();
                     inputs.Add(ToStereo48k(_gameBuffer));
                 }
                 catch
                 {
-                    DisposeCapture(ref _loopback);
+                    DisposeCapture(ref _loopback, OnLoopbackData);
                     _gameBuffer = null;
                 }
 
@@ -154,13 +164,13 @@ public sealed class AudioCaptureService : IDisposable
                     _mic = new WasapiCapture();
                     _micBuffer = CreateBuffer(_mic.WaveFormat);
                     _mic.DataAvailable += OnMicData;
-                    _mic.RecordingStopped += (_, _) => ScheduleRebuild();
+                    _mic.RecordingStopped += OnCaptureStopped;
                     _mic.StartRecording();
                     inputs.Add(new VolumeSampleProvider(ToStereo48k(_micBuffer)) { Volume = 0.7f });
                 }
                 catch
                 {
-                    DisposeCapture(ref _mic);
+                    DisposeCapture(ref _mic, OnMicData);
                     _micBuffer = null;
                 }
 
@@ -188,22 +198,26 @@ public sealed class AudioCaptureService : IDisposable
         }
     }
 
+    private void OnCaptureStopped(object? sender, StoppedEventArgs e) => ScheduleRebuild();
+
     private void OnLoopbackData(object? sender, WaveInEventArgs e)
     {
-        try { _gameBuffer?.AddSamples(e.Buffer, 0, e.BytesRecorded); }
+        var buf = _gameBuffer;
+        try { buf?.AddSamples(e.Buffer, 0, e.BytesRecorded); }
         catch { ScheduleRebuild(); }
     }
 
     private void OnMicData(object? sender, WaveInEventArgs e)
     {
-        try { _micBuffer?.AddSamples(e.Buffer, 0, e.BytesRecorded); }
+        var buf = _micBuffer;
+        try { buf?.AddSamples(e.Buffer, 0, e.BytesRecorded); }
         catch { ScheduleRebuild(); }
     }
 
     private void TearDownUnlocked()
     {
-        DisposeCapture(ref _loopback);
-        DisposeCapture(ref _mic);
+        DisposeCapture(ref _loopback, OnLoopbackData);
+        DisposeCapture(ref _mic, OnMicData);
         _gameBuffer = null;
         _micBuffer = null;
         _mixed = null;
@@ -245,12 +259,14 @@ public sealed class AudioCaptureService : IDisposable
         return sample;
     }
 
-    private static void DisposeCapture<T>(ref T? capture) where T : class, IDisposable
+    private void DisposeCapture<T>(ref T? capture, EventHandler<WaveInEventArgs> dataHandler) where T : class, IDisposable
     {
         try
         {
             if (capture is IWaveIn waveIn)
             {
+                waveIn.DataAvailable -= dataHandler;
+                waveIn.RecordingStopped -= OnCaptureStopped;
                 waveIn.StopRecording();
             }
         }

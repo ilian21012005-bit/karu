@@ -17,7 +17,16 @@ public static class PathSafety
             throw new ArgumentException("Chemin de dossier vide.", nameof(path));
         }
 
-        var full = Path.GetFullPath(path.Trim());
+        var trimmed = path.Trim();
+        foreach (var ch in trimmed)
+        {
+            if (char.IsControl(ch))
+            {
+                throw new ArgumentException("Caractère de contrôle interdit dans le chemin.", nameof(path));
+            }
+        }
+
+        var full = Path.GetFullPath(trimmed);
         if (full.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
         {
             throw new ArgumentException("Chemin de dossier invalide.", nameof(path));
@@ -80,12 +89,43 @@ public static class PathSafety
             trimmed = trimmed[..64].TrimEnd('.', ' ');
         }
 
-        if (ReservedNames.Contains(trimmed))
+        var stem = trimmed.Split('.', 2)[0];
+        if (ReservedNames.Contains(trimmed) || ReservedNames.Contains(stem))
         {
             trimmed = "_" + trimmed;
         }
 
         return trimmed;
+    }
+
+    public static bool IsTrustedGitHubReleaseUrl(string? url, string owner, string repo)
+    {
+        if (string.IsNullOrWhiteSpace(url) ||
+            string.IsNullOrWhiteSpace(owner) ||
+            string.IsNullOrWhiteSpace(repo))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) ||
+            !uri.IsDefaultPort ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return false;
+        }
+
+        var expectedPrefix = $"/{owner}/{repo}/releases";
+        return uri.AbsolutePath.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool TryEnsureWritableDirectory(string path, out string fullPath, out string? error)

@@ -7,6 +7,7 @@ namespace Karu.App.Services;
 public sealed class PowerMonitorService : IDisposable
 {
     private bool _disposed;
+    private bool _started;
     private bool _onBattery;
 
     public bool IsOnBattery => _onBattery;
@@ -15,6 +16,13 @@ public sealed class PowerMonitorService : IDisposable
 
     public void Start()
     {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_started)
+        {
+            return;
+        }
+
+        _started = true;
         _onBattery = QueryOnBattery();
         SystemEvents.PowerModeChanged += OnPowerModeChanged;
     }
@@ -27,7 +35,11 @@ public sealed class PowerMonitorService : IDisposable
         }
 
         _disposed = true;
-        SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        if (_started)
+        {
+            _started = false;
+            SystemEvents.PowerModeChanged -= OnPowerModeChanged;
+        }
     }
 
     private void OnPowerModeChanged(object sender, PowerModeChangedEventArgs e)

@@ -76,9 +76,9 @@ if (-not $iscc) {
     $innoUrl = "https://github.com/jrsoftware/issrc/releases/download/is-6_7_3/innosetup-6.7.3.exe"
     $innoSetup = Join-Path $env:TEMP "innosetup-karu-install.exe"
     $innoDir = Join-Path $root "tools\innosetup"
-    curl.exe -L --retry 3 -o $innoSetup $innoUrl
-    if (-not (Test-Path $innoSetup) -or (Get-Item $innoSetup).Length -lt 1MB) {
-        throw "Inno Setup download failed"
+    curl.exe -fsSL --retry 3 -o $innoSetup $innoUrl
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $innoSetup) -or (Get-Item $innoSetup).Length -lt 1MB) {
+        throw "Inno Setup download failed (exit=$LASTEXITCODE)"
     }
     New-Item -ItemType Directory -Force -Path $innoDir | Out-Null
     $p = Start-Process -FilePath $innoSetup -ArgumentList @(

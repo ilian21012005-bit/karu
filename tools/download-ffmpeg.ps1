@@ -11,9 +11,9 @@ if (-not (Test-Path $exe)) {
     # Build GPL (BtbN). Redistribute LICENSE/COPYING with the binary.
     $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
     Write-Output "Downloading $url"
-    curl.exe -L --retry 3 --retry-delay 2 -o $zip $url
-    if (-not (Test-Path $zip) -or (Get-Item $zip).Length -lt 1MB) {
-        throw "Telechargement FFmpeg echoue."
+    curl.exe -fsSL --retry 3 --retry-delay 2 -o $zip $url
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $zip) -or (Get-Item $zip).Length -lt 1MB) {
+        throw "Telechargement FFmpeg echoue (exit=$LASTEXITCODE)."
     }
     $extract = Join-Path $PSScriptRoot "extracted"
     if (Test-Path $extract) { Remove-Item $extract -Recurse -Force }

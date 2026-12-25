@@ -16,7 +16,7 @@ Encodeur **NVIDIA NVENC** : la puce dédiée travaille, le jeu n’est presque p
 - Valorant en **Plein écran fenêtré** recommandé
 
 ### SmartScreen
-L’installateur n’est pas encore signé Authenticode; SmartScreen peut donc afficher un avertissement. Télécharge-le uniquement depuis la page Releases officielle du projet. Les prochaines releases incluront un fichier `.sha256` pour vérifier que le téléchargement correspond bien au setup publié. Cette empreinte contrôle l’intégrité du fichier, mais ne prouve pas l’identité de son éditeur.
+L’installateur n’est pas encore signé Authenticode; SmartScreen peut donc afficher un avertissement. Télécharge-le uniquement depuis la page Releases officielle du projet. Les releases récentes incluent un fichier `.sha256` pour vérifier que le téléchargement correspond bien au setup publié. Cette empreinte contrôle l’intégrité du fichier, mais ne prouve pas l’identité de son éditeur.
 
 Pour vérifier une release qui fournit le fichier de checksum, place le setup et son `.sha256` dans le même dossier, ouvre PowerShell dans ce dossier et lance :
 
@@ -59,10 +59,12 @@ Dans **Réglages**, la version de Karu apparaît en bas de la section Applicatio
 
 Le journal local est dans `%LocalAppData%\Karu\log.txt`. Si tu en partages un extrait, relis-le d’abord et masque ton nom Windows, ton pseudo en jeu et les chemins de tes fichiers. N’ajoute pas de clip vidéo ni ton `config.json` à un ticket public.
 
+Pour signaler une vulnérabilité, consulte [`SECURITY.md`](SECURITY.md). Pour contribuer, voir [`CONTRIBUTING.md`](CONTRIBUTING.md). Historique des versions dans [`CHANGELOG.md`](CHANGELOG.md).
+
 ## Build développeur
 
 ```powershell
-# FFmpeg (une fois)
+# FFmpeg (une fois, vérifié par SHA-256)
 powershell -File tools/download-ffmpeg.ps1
 
 dotnet test
@@ -76,7 +78,7 @@ powershell -File tools/build-installer.ps1 -Version 1.0.0
 # → artifacts/installer/Karu-Setup-1.0.0.exe
 ```
 
-Le script publie une app **self-contained** (pas besoin d’installer .NET) + FFmpeg, puis compile un setup **Inno Setup**.
+Le script publie une app **self-contained** (pas besoin d’installer .NET) + FFmpeg, puis compile un setup **Inno Setup** (dont le téléchargement de secours vérifie l’empreinte SHA-256 officielle).
 
 ### Release GitHub
 
@@ -85,11 +87,12 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-Le workflow **Release Windows** construit `Karu-Setup-*.exe` et publie la release automatiquement.
+Le workflow **Release Windows** exécute les tests, construit `Karu-Setup-*.exe` + `.sha256` et publie la release automatiquement.
 
-## Licences (FFmpeg / NVENC)
+## Licences (Karu / FFmpeg / NVENC)
 
-- **FFmpeg** : le setup redistribue `ffmpeg.exe` (build GPL BtbN) + licences. Voir [`third_party/ffmpeg/LICENSE.txt`](third_party/ffmpeg/LICENSE.txt).
+- **Karu** : le code source de Karu est sous licence **MIT** — voir [`LICENSE`](LICENSE).
+- **FFmpeg** : le setup redistribue `ffmpeg.exe` (build GPL BtbN), soumis à sa propre licence GPL. Voir [`NOTICE.md`](NOTICE.md) et [`third_party/ffmpeg/LICENSE.txt`](third_party/ffmpeg/LICENSE.txt).
 - **NVENC** : aucun driver NVIDIA embarqué — encodage via les drivers système.
 
 ## Mises à jour

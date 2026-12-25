@@ -9,3 +9,5 @@ tools/smoketest/
 tools/innosetup/
 artifacts/
 dist/
+.cursor/
+BRIEF-POUR-IA.md

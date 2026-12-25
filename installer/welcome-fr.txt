@@ -11,7 +11,8 @@ Après installation :
   3. F9 pour clipper (modifiable dans Réglages)
   4. Highlights auto : active le killfeed + ton pseudo exact
 
-FFmpeg (GPL) est inclus pour l’enregistrement. Voir la licence affichée à l’étape suivante.
+Karu est sous licence MIT (affichée à l’étape suivante).
+FFmpeg (GPL, binaire tiers BtbN) est inclus pour l’enregistrement — voir NOTICE.md et le dossier ffmpeg\ après installation.
 
 Site / mises à jour :
 https://github.com/ilian21012005-bit/karu/releases

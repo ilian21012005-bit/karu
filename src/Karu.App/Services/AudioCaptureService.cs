@@ -289,17 +289,11 @@ public sealed class AudioCaptureService : IDisposable
         }
     }
 
-    private static BufferedWaveProvider CreateBuffer(WaveFormat format)
-    {
-        var blockAlign = Math.Max(1, format.BlockAlign);
-        var targetBytes = Math.Max(blockAlign, format.AverageBytesPerSecond * 2);
-        var alignedBytes = ((targetBytes + blockAlign - 1) / blockAlign) * blockAlign;
-        return new BufferedWaveProvider(format)
+    private static BufferedWaveProvider CreateBuffer(WaveFormat format) =>
+        new(format, TimeSpan.FromSeconds(2))
         {
-            BufferLength = alignedBytes,
             DiscardOnBufferOverflow = true
         };
-    }
 
     private static ISampleProvider ToStereo48k(IWaveProvider source)
     {

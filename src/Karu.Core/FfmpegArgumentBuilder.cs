@@ -10,7 +10,7 @@ public static class FfmpegArgumentBuilder
         var safeIdx = Math.Clamp(outputIndex, 0, 16);
         var safeFps = Math.Clamp(fps, 15, 240);
         var pattern = Path.Combine(dir, "seg_%05d.ts");
-        EnsureNoControlChars(pattern, nameof(segmentDirectory));
+        EnsureValidFilePath(pattern, nameof(segmentDirectory));
 
         return
         [
@@ -204,6 +204,35 @@ public static class FfmpegArgumentBuilder
         }
 
         EnsureNoControlChars(path, paramName);
+
+        var trimmed = path.Trim();
+        if (trimmed.StartsWith('-'))
+        {
+            throw new ArgumentException("Chemin commençant par '-' interdit.", paramName);
+        }
+
+        if (trimmed.Contains("://", StringComparison.Ordinal))
+        {
+            throw new ArgumentException("Schéma URI interdit dans un chemin local.", paramName);
+        }
+
+        if (!Path.IsPathRooted(trimmed))
+        {
+            throw new ArgumentException("Chemin absolu requis.", paramName);
+        }
+
+        var colonIdx = trimmed.IndexOf(':');
+        if (colonIdx >= 0)
+        {
+            var isWindowsDrive = colonIdx == 1
+                                 && char.IsAsciiLetter(trimmed[0])
+                                 && trimmed.Length >= 3
+                                 && (trimmed[2] == '\\' || trimmed[2] == '/');
+            if (!isWindowsDrive || trimmed.IndexOf(':', colonIdx + 1) >= 0)
+            {
+                throw new ArgumentException("Protocole ou flux alternatif interdit dans le chemin.", paramName);
+            }
+        }
     }
 
     private static void EnsureNoControlChars(string value, string paramName)

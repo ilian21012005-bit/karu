@@ -71,6 +71,8 @@ public sealed class AudioCaptureService : IDisposable
 
     public void Dispose()
     {
+        WasapiLoopbackCapture? loopback;
+        WasapiCapture? mic;
         lock (_gate)
         {
             if (_disposed)
@@ -79,9 +81,12 @@ public sealed class AudioCaptureService : IDisposable
             }
 
             _disposed = true;
-            TearDownUnlocked();
+            DetachUnlocked(out loopback, out mic);
         }
 
+        // Hors lock : StopRecording/Dispose peuvent joindre le thread WASAPI qui rappelle ScheduleRebuild.
+        DisposeCapture(ref loopback, OnLoopbackData);
+        DisposeCapture(ref mic, OnMicData);
         try { _enumerator.UnregisterEndpointNotificationCallback(_notifications); } catch { /* ignore */ }
         _debounce.Dispose();
         _enumerator.Dispose();
@@ -111,23 +116,23 @@ public sealed class AudioCaptureService : IDisposable
 
     private void Rebuild(bool force)
     {
-        if (_disposed)
-        {
-            return;
-        }
+        WasapiLoopbackCapture? oldLoopback = null;
+        WasapiCapture? oldMic = null;
+        WasapiLoopbackCapture? newLoopback = null;
+        WasapiCapture? newMic = null;
 
         try
         {
+            var loopId = TryDefaultId(DataFlow.Render, Role.Multimedia);
+            var micId = TryDefaultId(DataFlow.Capture, Role.Communications)
+                        ?? TryDefaultId(DataFlow.Capture, Role.Multimedia);
+
             lock (_gate)
             {
                 if (_disposed)
                 {
                     return;
                 }
-
-                var loopId = TryDefaultId(DataFlow.Render, Role.Multimedia);
-                var micId = TryDefaultId(DataFlow.Capture, Role.Communications)
-                            ?? TryDefaultId(DataFlow.Capture, Role.Multimedia);
 
                 if (!force &&
                     _mixed is not null &&
@@ -137,64 +142,110 @@ public sealed class AudioCaptureService : IDisposable
                     return;
                 }
 
-                TearDownUnlocked();
+                DetachUnlocked(out oldLoopback, out oldMic);
                 _loopbackId = loopId;
                 _micId = micId;
+            }
 
-                var inputs = new List<ISampleProvider>();
+            // Arrêt/Dispose hors lock pour éviter l'inversion de verrou avec les callbacks WASAPI.
+            DisposeCapture(ref oldLoopback, OnLoopbackData);
+            DisposeCapture(ref oldMic, OnMicData);
 
-                try
-                {
-                    _loopback = new WasapiLoopbackCapture();
-                    _gameBuffer = CreateBuffer(_loopback.WaveFormat);
-                    _loopback.DataAvailable += OnLoopbackData;
-                    _loopback.RecordingStopped += OnCaptureStopped;
-                    _loopback.StartRecording();
-                    inputs.Add(ToStereo48k(_gameBuffer));
-                }
-                catch
-                {
-                    DisposeCapture(ref _loopback, OnLoopbackData);
-                    _gameBuffer = null;
-                }
+            var inputs = new List<ISampleProvider>();
+            BufferedWaveProvider? newGameBuffer = null;
+            BufferedWaveProvider? newMicBuffer = null;
 
-                try
-                {
-                    // Pas de micro / mute système : Wasapi peut échouer → on continue sans voix.
-                    _mic = new WasapiCapture();
-                    _micBuffer = CreateBuffer(_mic.WaveFormat);
-                    _mic.DataAvailable += OnMicData;
-                    _mic.RecordingStopped += OnCaptureStopped;
-                    _mic.StartRecording();
-                    inputs.Add(new VolumeSampleProvider(ToStereo48k(_micBuffer)) { Volume = 0.7f });
-                }
-                catch
-                {
-                    DisposeCapture(ref _mic, OnMicData);
-                    _micBuffer = null;
-                }
+            try
+            {
+                newLoopback = new WasapiLoopbackCapture();
+                newGameBuffer = CreateBuffer(newLoopback.WaveFormat);
+                newLoopback.DataAvailable += OnLoopbackData;
+                newLoopback.RecordingStopped += OnCaptureStopped;
+                newLoopback.StartRecording();
+                inputs.Add(ToStereo48k(newGameBuffer));
+            }
+            catch
+            {
+                DisposeCapture(ref newLoopback, OnLoopbackData);
+                newGameBuffer = null;
+            }
 
-                if (inputs.Count == 0)
-                {
-                    _mixed = _silence;
-                    return;
-                }
+            try
+            {
+                // Pas de micro / mute système : Wasapi peut échouer → on continue sans voix.
+                newMic = new WasapiCapture();
+                newMicBuffer = CreateBuffer(newMic.WaveFormat);
+                newMic.DataAvailable += OnMicData;
+                newMic.RecordingStopped += OnCaptureStopped;
+                newMic.StartRecording();
+                inputs.Add(new VolumeSampleProvider(ToStereo48k(newMicBuffer)) { Volume = 0.7f });
+            }
+            catch
+            {
+                DisposeCapture(ref newMic, OnMicData);
+                newMicBuffer = null;
+            }
 
+            IWaveProvider nextMixed;
+            if (inputs.Count == 0)
+            {
+                nextMixed = _silence;
+            }
+            else
+            {
                 ISampleProvider mix = inputs.Count == 1
                     ? inputs[0]
                     : new MixingSampleProvider(inputs) { ReadFully = true };
-
-                _mixed = new SampleToWaveProvider16(mix);
+                nextMixed = new SampleToWaveProvider16(mix);
             }
+
+            WasapiLoopbackCapture? supersededLoopback = null;
+            WasapiCapture? supersededMic = null;
+            var discardNew = false;
+
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    discardNew = true;
+                }
+                else
+                {
+                    DetachUnlocked(out supersededLoopback, out supersededMic);
+                    _loopback = newLoopback;
+                    _mic = newMic;
+                    _gameBuffer = newGameBuffer;
+                    _micBuffer = newMicBuffer;
+                    _mixed = nextMixed;
+                    newLoopback = null;
+                    newMic = null;
+                }
+            }
+
+            if (discardNew)
+            {
+                DisposeCapture(ref newLoopback, OnLoopbackData);
+                DisposeCapture(ref newMic, OnMicData);
+            }
+
+            DisposeCapture(ref supersededLoopback, OnLoopbackData);
+            DisposeCapture(ref supersededMic, OnMicData);
         }
         catch (Exception ex)
         {
             AppLog.Write("audio rebuild: " + ex.Message);
+            DisposeCapture(ref newLoopback, OnLoopbackData);
+            DisposeCapture(ref newMic, OnMicData);
+            WasapiLoopbackCapture? failedLoopback;
+            WasapiCapture? failedMic;
             lock (_gate)
             {
-                TearDownUnlocked();
+                DetachUnlocked(out failedLoopback, out failedMic);
                 _mixed = _silence;
             }
+
+            DisposeCapture(ref failedLoopback, OnLoopbackData);
+            DisposeCapture(ref failedMic, OnMicData);
         }
     }
 
@@ -214,10 +265,12 @@ public sealed class AudioCaptureService : IDisposable
         catch { ScheduleRebuild(); }
     }
 
-    private void TearDownUnlocked()
+    private void DetachUnlocked(out WasapiLoopbackCapture? loopback, out WasapiCapture? mic)
     {
-        DisposeCapture(ref _loopback, OnLoopbackData);
-        DisposeCapture(ref _mic, OnMicData);
+        loopback = _loopback;
+        mic = _mic;
+        _loopback = null;
+        _mic = null;
         _gameBuffer = null;
         _micBuffer = null;
         _mixed = null;

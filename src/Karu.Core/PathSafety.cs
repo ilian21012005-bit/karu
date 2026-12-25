@@ -46,10 +46,8 @@ public static class PathSafety
         string candidate;
         try
         {
-            root = Path.GetFullPath(rootDirectory)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            candidate = Path.GetFullPath(candidatePath)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            root = NormalizeForPrefix(ResolveExistingLinkTargets(Path.GetFullPath(rootDirectory)));
+            candidate = NormalizeForPrefix(ResolveExistingLinkTargets(Path.GetFullPath(candidatePath)));
         }
         catch
         {
@@ -61,8 +59,64 @@ public static class PathSafety
             return true;
         }
 
-        var prefix = root + Path.DirectorySeparatorChar;
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
         return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeForPrefix(string fullPath)
+    {
+        if (fullPath.Length > 3)
+        {
+            return fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+
+        return fullPath;
+    }
+
+    private static string ResolveExistingLinkTargets(string fullPath)
+    {
+        if (File.Exists(fullPath))
+        {
+            var target = File.ResolveLinkTarget(fullPath, returnFinalTarget: true);
+            return target is not null ? Path.GetFullPath(target.FullName) : fullPath;
+        }
+
+        if (Directory.Exists(fullPath))
+        {
+            var target = Directory.ResolveLinkTarget(fullPath, returnFinalTarget: true);
+            return target is not null ? Path.GetFullPath(target.FullName) : fullPath;
+        }
+
+        // Si le chemin final n'existe pas encore, résoudre les liens symboliques sur l'ancêtre existant le plus proche.
+        var pending = new Stack<string>();
+        var current = fullPath;
+        while (!string.IsNullOrEmpty(current) && !Directory.Exists(current) && !File.Exists(current))
+        {
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+            {
+                return fullPath;
+            }
+
+            pending.Push(Path.GetFileName(current));
+            current = parent;
+        }
+
+        if (Directory.Exists(current))
+        {
+            var target = Directory.ResolveLinkTarget(current, returnFinalTarget: true);
+            var resolved = target is not null ? Path.GetFullPath(target.FullName) : current;
+            while (pending.Count > 0)
+            {
+                resolved = Path.Combine(resolved, pending.Pop());
+            }
+
+            return Path.GetFullPath(resolved);
+        }
+
+        return fullPath;
     }
 
     public static void EnsureUnderRoot(string rootDirectory, string candidatePath, string paramName = "path")
@@ -89,7 +143,7 @@ public static class PathSafety
             trimmed = trimmed[..64].TrimEnd('.', ' ');
         }
 
-        var stem = trimmed.Split('.', 2)[0];
+        var stem = trimmed.Split('.', 2)[0].TrimEnd(' ', '\t');
         if (ReservedNames.Contains(trimmed) || ReservedNames.Contains(stem))
         {
             trimmed = "_" + trimmed;
@@ -125,7 +179,9 @@ public static class PathSafety
         }
 
         var expectedPrefix = $"/{owner}/{repo}/releases";
-        return uri.AbsolutePath.StartsWith(expectedPrefix, StringComparison.OrdinalIgnoreCase);
+        var path = uri.AbsolutePath;
+        return string.Equals(path, expectedPrefix, StringComparison.OrdinalIgnoreCase)
+               || path.StartsWith(expectedPrefix + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool TryEnsureWritableDirectory(string path, out string fullPath, out string? error)

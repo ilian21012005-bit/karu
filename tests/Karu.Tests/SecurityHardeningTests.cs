@@ -75,8 +75,32 @@ public class SecurityHardeningTests
     }
 
     [Theory]
+    [InlineData("relative\\clip.mp4")]
+    [InlineData("-leading-flag.mp4")]
+    [InlineData("http://evil.example/video.mp4")]
+    [InlineData("https://evil.example/video.mp4")]
+    [InlineData("concat:C:/a.ts|C:/b.ts")]
+    [InlineData("pipe:0")]
+    [InlineData("file:///C:/a.mp4")]
+    [InlineData("C:relative.mp4")]
+    [InlineData(@"C:\clips\clip.mp4:ads")]
+    public void FfmpegArgumentBuilder_rejects_relative_dash_and_uri_protocol_paths(string badPath)
+    {
+        Assert.Throws<ArgumentException>(() =>
+            FfmpegArgumentBuilder.BuildConcatList(new[] { badPath }));
+        Assert.Throws<ArgumentException>(() =>
+            FfmpegArgumentBuilder.BuildConcatArgumentList(badPath, @"C:\out.mp4"));
+        Assert.Throws<ArgumentException>(() =>
+            FfmpegArgumentBuilder.BuildTrimCopyArgumentList(badPath, @"C:\out.mp4", 0, 5));
+        Assert.Throws<ArgumentException>(() =>
+            FfmpegArgumentBuilder.BuildThumbnailArgumentList(badPath, @"C:\thumb.jpg"));
+    }
+
+    [Theory]
     [InlineData("CON")]
     [InlineData("CON.txt")]
+    [InlineData("CON .txt")]
+    [InlineData("CON  .mp4")]
     [InlineData("nul.mp4")]
     [InlineData("COM1.log")]
     [InlineData("LPT9.zip")]
@@ -94,8 +118,10 @@ public class SecurityHardeningTests
     }
 
     [Theory]
+    [InlineData("https://github.com/ilian21012005-bit/karu/releases", true)]
     [InlineData("https://github.com/ilian21012005-bit/karu/releases/tag/v1.1.4", true)]
     [InlineData("https://github.com/ilian21012005-bit/karu/releases/latest", true)]
+    [InlineData("https://github.com/ilian21012005-bit/karu/releases-evil/foo", false)]
     [InlineData("http://github.com/ilian21012005-bit/karu/releases/tag/v1.1.4", false)]
     [InlineData("file:///C:/Windows/System32/calc.exe", false)]
     [InlineData("\\\\attacker\\share\\payload.exe", false)]

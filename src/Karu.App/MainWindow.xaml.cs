@@ -1531,13 +1531,19 @@ public partial class MainWindow : Window
             return;
         }
 
-        var psi = new ProcessStartInfo
+        var fullPath = Path.GetFullPath(item.Metadata.VideoPath);
+        if (fullPath.Contains('"') || fullPath.Any(char.IsControl))
+        {
+            return;
+        }
+
+        // explorer.exe exige /select,"<chemin>" (ArgumentList mettrait les guillemets autour de /select, aussi et casserait les espaces).
+        Process.Start(new ProcessStartInfo
         {
             FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+            Arguments = $"/select,\"{fullPath}\"",
             UseShellExecute = false
-        };
-        psi.ArgumentList.Add($"/select,{item.Metadata.VideoPath}");
-        Process.Start(psi);
+        });
     }
 
     private void CopyPath_OnClick(object sender, RoutedEventArgs e)

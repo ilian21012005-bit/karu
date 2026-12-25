@@ -30,7 +30,7 @@ AppUpdatesURL={#MyAppURL}/releases
 DefaultDirName={autopf}\{#MyAppName}
 DefaultGroupName={#MyAppName}
 AllowNoIcons=yes
-LicenseFile=..\third_party\ffmpeg\LICENSE.txt
+LicenseFile=..\LICENSE
 OutputDir={#OutputDir}
 OutputBaseFilename=Karu-Setup-{#AppVersion}
 SetupIconFile=..\src\Karu.App\Assets\karu.ico
@@ -57,6 +57,8 @@ Name: "startupicon"; Description: "Lancer Karu avec Windows (raccourci Démarrag
 
 [Files]
 Source: "{#PublishDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\NOTICE.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

@@ -31,4 +31,30 @@ jobs:
         run: dotnet build Karu.sln -c Release --no-restore
 
       - name: Test Karu.Core
-        run: dotnet test tests/Karu.Tests/Karu.Tests.csproj -c Release --no-build --verbosity normal
+        run: dotnet test tests/Karu.Tests/Karu.Tests.csproj -c Release --no-build --verbosity normal --collect:"XPlat Code Coverage" --results-directory TestResults
+
+      - name: Coverage summary
+        shell: pwsh
+        run: |
+          $covFile = Get-ChildItem -Path TestResults -Filter coverage.cobertura.xml -Recurse | Select-Object -First 1
+          if (-not $covFile) {
+            "### Code coverage (``Karu.Core``)`n`nNo ``coverage.cobertura.xml`` report found." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+            exit 0
+          }
+          [xml]$xml = Get-Content -Path $covFile.FullName -Raw
+          $lineRate = [double]::Parse($xml.coverage.'line-rate', [System.Globalization.CultureInfo]::InvariantCulture) * 100
+          $branchRate = [double]::Parse($xml.coverage.'branch-rate', [System.Globalization.CultureInfo]::InvariantCulture) * 100
+          $linesCovered = $xml.coverage.'lines-covered'
+          $linesValid = $xml.coverage.'lines-valid'
+          $branchesCovered = $xml.coverage.'branches-covered'
+          $branchesValid = $xml.coverage.'branches-valid'
+          $summary = @(
+            "### Code coverage (``Karu.Core``)"
+            ""
+            "| Metric | Rate | Covered / Valid |"
+            "| --- | ---: | ---: |"
+            "| Lines | $($lineRate.ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture))% | $linesCovered / $linesValid |"
+            "| Branches | $($branchRate.ToString('F2', [System.Globalization.CultureInfo]::InvariantCulture))% | $branchesCovered / $branchesValid |"
+          ) -join "`n"
+          $summary | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Write-Host $summary

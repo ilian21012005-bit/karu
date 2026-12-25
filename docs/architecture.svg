@@ -1,0 +1,231 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 620" width="1120" height="620" role="img" aria-labelledby="title desc">
+  <title id="title">Karu Architecture</title>
+  <desc id="desc">Data flow from Valorant screen and WASAPI audio capture through FFmpeg ddagrab NVENC, ChildProcessJob, KillfeedMonitor, ClipLibrary, and the modular WPF UI.</desc>
+
+  <defs>
+    <style>
+      .bg { fill: #0d1117; }
+      .panel { fill: #161b22; stroke: #30363d; stroke-width: 1.5; rx: 10; }
+      .card { fill: #0d1117; stroke: #484f58; stroke-width: 1.3; rx: 8; }
+      .card-accent { fill: #1a1216; stroke: #e5484d; stroke-width: 1.6; rx: 8; }
+      .card-blue { fill: #111b27; stroke: #58a6ff; stroke-width: 1.4; rx: 8; }
+      .card-green { fill: #102017; stroke: #3fb950; stroke-width: 1.4; rx: 8; }
+      .card-amber { fill: #221a0f; stroke: #d29922; stroke-width: 1.4; rx: 8; }
+      .title { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 22px; font-weight: 700; fill: #f0f6fc; }
+      .subtitle { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 12.5px; fill: #8b949e; }
+      .group { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 11px; font-weight: 700; letter-spacing: 0.9px; fill: #8b949e; }
+      .label { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 13.5px; font-weight: 600; fill: #f0f6fc; }
+      .detail { font-family: 'Consolas', 'Cascadia Mono', monospace; font-size: 10.8px; fill: #c9d1d9; }
+      .note { font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; font-size: 10.5px; fill: #8b949e; }
+      .edge-label { font-family: 'Consolas', 'Cascadia Mono', monospace; font-size: 9.8px; fill: #9ecbff; }
+      .edge { fill: none; stroke: #58a6ff; stroke-width: 1.7; marker-end: url(#arrow-blue); }
+      .edge-red { fill: none; stroke: #e5484d; stroke-width: 1.7; marker-end: url(#arrow-red); }
+      .edge-green { fill: none; stroke: #3fb950; stroke-width: 1.7; marker-end: url(#arrow-green); }
+      .edge-amber { fill: none; stroke: #d29922; stroke-width: 1.6; stroke-dasharray: 5 4; marker-end: url(#arrow-amber); }
+      .edge-muted { fill: none; stroke: #8b949e; stroke-width: 1.4; stroke-dasharray: 4 3; marker-end: url(#arrow-muted); }
+    </style>
+
+    <marker id="arrow-blue" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#58a6ff"/>
+    </marker>
+    <marker id="arrow-red" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#e5484d"/>
+    </marker>
+    <marker id="arrow-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3fb950"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#d29922"/>
+    </marker>
+    <marker id="arrow-muted" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#8b949e"/>
+    </marker>
+  </defs>
+
+  <!-- Canvas -->
+  <rect class="bg" x="0" y="0" width="1120" height="620"/>
+
+  <!-- Header -->
+  <text class="title" x="34" y="42">Karu — Architecture &amp; Data Flow</text>
+  <text class="subtitle" x="34" y="64">Zero-injection Windows replay buffer (.NET 8 WPF + FFmpeg ddagrab/NVENC + NAudio WASAPI + Windows OCR)</text>
+  <rect x="938" y="24" width="148" height="28" rx="14" fill="#1a1216" stroke="#e5484d" stroke-width="1.2"/>
+  <text x="1012" y="42" text-anchor="middle" font-family="'Segoe UI', system-ui, sans-serif" font-size="11" font-weight="600" fill="#ff8f92">Vanguard-safe capture</text>
+
+  <!-- Column 1: System Inputs -->
+  <rect class="panel" x="28" y="88" width="214" height="444" rx="10"/>
+  <text class="group" x="44" y="112">WINDOWS / GAME INPUTS</text>
+
+  <rect class="card" x="44" y="128" width="182" height="72" rx="8"/>
+  <text class="label" x="58" y="152">Valorant Desktop</text>
+  <text class="detail" x="58" y="170">DXGI frame output</text>
+  <text class="note" x="58" y="187">Screen capture, no injection</text>
+
+  <rect class="card" x="44" y="218" width="182" height="80" rx="8"/>
+  <text class="label" x="58" y="242">AudioCaptureService</text>
+  <text class="detail" x="58" y="260">NAudio WASAPI loopback</text>
+  <text class="detail" x="58" y="275">+ mic (48 kHz s16le)</text>
+  <text class="note" x="58" y="290">Hot-swap on device change</text>
+
+  <rect class="card" x="44" y="316" width="182" height="66" rx="8"/>
+  <text class="label" x="58" y="340">GlobalHotkeyService</text>
+  <text class="detail" x="58" y="358">RegisterHotKey (F9)</text>
+  <text class="note" x="58" y="373">HWND_MESSAGE sink</text>
+
+  <rect class="card" x="44" y="398" width="182" height="62" rx="8"/>
+  <text class="label" x="58" y="421">GameForegroundMonitor</text>
+  <text class="detail" x="58" y="438">EVENT_SYSTEM_FOREGROUND</text>
+  <text class="note" x="58" y="452">400 ms debounce</text>
+
+  <rect class="card" x="44" y="474" width="182" height="44" rx="8"/>
+  <text class="label" x="58" y="495">PowerMonitorService</text>
+  <text class="note" x="58" y="510">Battery pause policy</text>
+
+  <!-- Column 2: Capture & Detection Services -->
+  <rect class="panel" x="274" y="88" width="292" height="444" rx="10"/>
+  <text class="group" x="290" y="112">CAPTURE &amp; DETECTION SERVICES</text>
+
+  <rect class="card-accent" x="290" y="128" width="260" height="130" rx="8"/>
+  <text class="label" x="306" y="152">ReplayBufferService</text>
+  <text class="detail" x="306" y="172">FFmpeg (ArgumentList)</text>
+  <text class="detail" x="306" y="189">ddagrab -&gt; h264_nvenc (p1, ll)</text>
+  <text class="detail" x="306" y="206">pipe:0 PCM -&gt; AAC 160k</text>
+  <text class="detail" x="306" y="223">5s MPEG-TS ring segments</text>
+  <text class="note" x="306" y="243">SegmentRetention prunes old seg_*.ts</text>
+
+  <rect class="card-amber" x="290" y="274" width="260" height="58" rx="8"/>
+  <text class="label" x="306" y="297">ChildProcessJob</text>
+  <text class="detail" x="306" y="314">Win32 Job Object + KillStaleFrom</text>
+  <text class="note" x="306" y="326">Kills orphan ffmpeg.exe on exit/crash</text>
+
+  <rect class="card-blue" x="290" y="352" width="260" height="108" rx="8"/>
+  <text class="label" x="306" y="376">KillfeedMonitor</text>
+  <text class="detail" x="306" y="395">Windows.Media.Ocr (crop zone)</text>
+  <text class="detail" x="306" y="412">KillfeedLineParser + KillStreakTracker</text>
+  <text class="detail" x="306" y="429">HighlightClipScheduler (3K / 4K / Ace)</text>
+  <text class="note" x="306" y="447">Active only when Valorant is focused</text>
+
+  <rect class="card" x="290" y="474" width="260" height="44" rx="8"/>
+  <text class="label" x="306" y="495">App.xaml.cs Orchestrator</text>
+  <text class="note" x="306" y="510">ApplyCapturePolicy · TrayService · Updates</text>
+
+  <!-- Column 3: Core & Storage -->
+  <rect class="panel" x="598" y="88" width="234" height="444" rx="10"/>
+  <text class="group" x="614" y="112">KARU.CORE &amp; STORAGE</text>
+
+  <rect class="card" x="614" y="128" width="202" height="72" rx="8"/>
+  <text class="label" x="628" y="151">Ring Buffer (Temp)</text>
+  <text class="detail" x="628" y="169">%LocalAppData%\Karu\buffer</text>
+  <text class="detail" x="628" y="185">seg_00000.ts … seg_N.ts</text>
+
+  <rect class="card-blue" x="614" y="218" width="202" height="72" rx="8"/>
+  <text class="label" x="628" y="241">FfmpegArgumentBuilder</text>
+  <text class="detail" x="628" y="259">concat -c copy · aac_adtstoasc</text>
+  <text class="detail" x="628" y="275">+faststart · trim · thumbs</text>
+
+  <rect class="card-green" x="614" y="308" width="202" height="122" rx="8"/>
+  <text class="label" x="628" y="332">ClipLibrary</text>
+  <text class="detail" x="628" y="351">Videos\Karu\*.mp4</text>
+  <text class="detail" x="628" y="368">.karu\*.json (atomic save)</text>
+  <text class="detail" x="628" y="385">.karu\*.jpg (ThumbnailService)</text>
+  <text class="note" x="628" y="405">Folders, tags, favorites,</text>
+  <text class="note" x="628" y="419">drag &amp; drop, migration</text>
+
+  <rect class="card-amber" x="614" y="448" width="202" height="70" rx="8"/>
+  <text class="label" x="628" y="471">PathSafety &amp; ConfigStore</text>
+  <text class="detail" x="628" y="489">Root jail · reserved names</text>
+  <text class="detail" x="628" y="505">%AppData%\Karu\config.json</text>
+
+  <!-- Column 4: Modular WPF UI -->
+  <rect class="panel" x="864" y="88" width="228" height="444" rx="10"/>
+  <text class="group" x="880" y="112">WPF UI (MODULAR PARTIALS)</text>
+
+  <rect class="card-green" x="880" y="128" width="196" height="170" rx="8"/>
+  <text class="label" x="894" y="151">MainWindow (partial)</text>
+  <text class="detail" x="894" y="175">• MainWindow.xaml.cs</text>
+  <text class="note" x="904" y="190">Shell, nav, fields, closing</text>
+  <text class="detail" x="894" y="210">• MainWindow.Capture.cs</text>
+  <text class="note" x="904" y="225">Status, OCR health, calibration</text>
+  <text class="detail" x="894" y="245">• MainWindow.ClipLibrary.cs</text>
+  <text class="note" x="904" y="260">Folders, DnD, watcher, cache</text>
+  <text class="detail" x="894" y="280">• MainWindow.Playback.cs</text>
+
+  <rect class="card" x="880" y="314" width="196" height="46" rx="8"/>
+  <text class="detail" x="894" y="335">• MainWindow.Settings.cs</text>
+  <text class="note" x="904" y="350">Config, hotkey, theme, updates</text>
+
+  <rect class="card-blue" x="880" y="376" width="196" height="68" rx="8"/>
+  <text class="label" x="894" y="399">ClipPlaybackController</text>
+  <text class="detail" x="894" y="417">LibVLC (d3d11va + wasapi)</text>
+  <text class="note" x="894" y="433">In-app detail review player</text>
+
+  <rect class="card" x="880" y="460" width="196" height="58" rx="8"/>
+  <text class="label" x="894" y="483">ClipTrimService</text>
+  <text class="detail" x="894" y="501">FFmpeg copy / NVENC trim</text>
+
+  <!-- Edges -->
+  <!-- Desktop -> ReplayBufferService -->
+  <path class="edge-red" d="M 226 164 L 290 164"/>
+  <text class="edge-label" x="234" y="156" fill="#ff8f92">DXGI</text>
+
+  <!-- Audio -> ReplayBufferService -->
+  <path class="edge" d="M 226 248 L 258 248 L 258 206 L 290 206"/>
+  <text class="edge-label" x="234" y="241">PCM</text>
+
+  <!-- Desktop -> KillfeedMonitor -->
+  <path class="edge" d="M 226 184 L 248 184 L 248 394 L 290 394"/>
+
+  <!-- Hotkey -> App orchestrator -->
+  <path class="edge-amber" d="M 226 349 L 264 349 L 264 490 L 290 490"/>
+
+  <!-- Foreground -> App orchestrator -->
+  <path class="edge-muted" d="M 226 429 L 256 429 L 256 496 L 290 496"/>
+
+  <!-- Power -> App orchestrator -->
+  <path class="edge-muted" d="M 226 502 L 290 502"/>
+
+  <!-- ChildProcessJob <-> ReplayBufferService -->
+  <path class="edge-amber" d="M 420 274 L 420 258"/>
+
+  <!-- KillfeedMonitor -> ReplayBufferService (trigger save) -->
+  <path class="edge-amber" d="M 550 385 L 574 385 L 574 252 L 550 252"/>
+
+  <!-- ReplayBufferService -> Ring Buffer -->
+  <path class="edge-red" d="M 550 164 L 614 164"/>
+  <text class="edge-label" x="562" y="156" fill="#ff8f92">.ts</text>
+
+  <!-- Ring Buffer -> FfmpegArgumentBuilder -->
+  <path class="edge" d="M 715 200 L 715 218"/>
+
+  <!-- FfmpegArgumentBuilder -> ClipLibrary -->
+  <path class="edge-green" d="M 715 290 L 715 308"/>
+  <text class="edge-label" x="723" y="303" fill="#7ee787">.mp4</text>
+
+  <!-- PathSafety -> ClipLibrary -->
+  <path class="edge-muted" d="M 715 448 L 715 430"/>
+
+  <!-- ClipLibrary -> MainWindow -->
+  <path class="edge-green" d="M 816 356 L 848 356 L 848 250 L 880 250"/>
+
+  <!-- KillfeedMonitor -> MainWindow (OCR health) -->
+  <path class="edge" d="M 550 434 L 584 434 L 584 552 L 978 552 L 978 532"/>
+
+  <!-- MainWindow -> PlaybackController / Trim -->
+  <path class="edge" d="M 880 286 L 869 286 L 869 410 L 880 410"/>
+  <path class="edge-muted" d="M 978 444 L 978 460"/>
+
+  <!-- Trim -> ClipLibrary -->
+  <path class="edge-green" d="M 880 490 L 838 490 L 838 386 L 816 386"/>
+
+  <!-- Legend / Footer -->
+  <rect x="28" y="556" width="1064" height="44" rx="8" fill="#161b22" stroke="#30363d" stroke-width="1"/>
+  <line x1="48" y1="578" x2="78" y2="578" stroke="#e5484d" stroke-width="2"/>
+  <text class="note" x="86" y="582">Video capture (ddagrab / NVENC)</text>
+  <line x1="278" y1="578" x2="308" y2="578" stroke="#58a6ff" stroke-width="2"/>
+  <text class="note" x="316" y="582">Audio / OCR / UI events</text>
+  <line x1="468" y1="578" x2="498" y2="578" stroke="#3fb950" stroke-width="2"/>
+  <text class="note" x="506" y="582">Saved MP4 &amp; clip metadata</text>
+  <line x1="678" y1="578" x2="708" y2="578" stroke="#d29922" stroke-width="2" stroke-dasharray="5 4"/>
+  <text class="note" x="716" y="582">Triggers / process supervision</text>
+  <line x1="898" y1="578" x2="928" y2="578" stroke="#8b949e" stroke-width="1.6" stroke-dasharray="4 3"/>
+  <text class="note" x="936" y="582">Policy / safety guards</text>
+</svg>

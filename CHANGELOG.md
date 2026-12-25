@@ -5,6 +5,8 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-25
+
 ### Sécurité & CI (PR #1 + durcissement OSS / supply-chain)
 - Migration des appels FFmpeg vers `ProcessStartInfo.ArgumentList` et durcissement des garde-fous de chemins et d’URLs.
 - Correction d’un deadlock dans `AudioCaptureService` et sécurisation de l’échappement lors de l’ouverture dans l’Explorateur.
@@ -14,6 +16,14 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - Vérification SHA-256 fail-closed des téléchargements dans `tools/download-ffmpeg.ps1` (via `checksums.sha256` BtbN ou `-ExpectedSha256`) et `tools/build-installer.ps1` (`-InnoSetupSha256`, hash officiel Inno Setup 6.7.3 vérifié via l’API GitHub Release).
 - Suppression du suivi Git des artefacts internes/personnels (`.cursor/`, `BRIEF-POUR-IA.md`, `docs/superpowers/`) et mise à jour de `.gitignore`.
 - Copie robuste de tous les fichiers `COPYING*` et `LICENSE*` de FFmpeg dans `src/Karu.App/Karu.App.csproj` et mise à jour de `installer/Karu.iss` (`LicenseFile=..\LICENSE`).
+
+### Refactorisation, Tests & Documentation (PR #15)
+- Découpage de `MainWindow` en fichiers partiels, enrichissement des tests unitaires `Karu.Core`, ajout de la couverture de code en CI et d’un schéma SVG d’architecture.
+
+### Dépendances & Compatibilité
+- Mise à jour de `NAudio` de `2.2.1` vers `2.4.0` et adaptation de `AudioCaptureService.CreateBuffer` pour utiliser `BufferLength` aligné sur `BlockAlign` (`BufferDuration` étant devenu en lecture seule en NAudio 2.4.0).
+- Mise à jour de `LibVLCSharp` et `LibVLCSharp.WinForms` (`3.6.6` → `3.10.2`), `VideoLAN.LibVLC.Windows` (`3.0.20` → `3.0.24`), `xunit` (`2.5.3` → `2.9.3`), `xunit.runner.visualstudio` (`2.5.3` → `4.0.2`), `Microsoft.NET.Test.Sdk` (`17.8.0` → `18.13.0`), `coverlet.collector` (`6.0.0` → `10.1.1`) et des GitHub Actions (`actions/checkout` `4.2.2` → `7.0.1`, `actions/setup-dotnet` `4.3.1` → `6.1.0`, `actions/upload-artifact` `4.6.2` → `7.0.2`, `softprops/action-gh-release` `2.6.2` → `3.1.0`).
+- Alignement des versions (`src/Karu.App/Karu.App.csproj`, `src/Karu.Core/Karu.Core.csproj`, `installer/Karu.iss`, `tools/build-installer.ps1`) sur `1.2.0`.
 
 ## [1.1.4] - 2026-10-15
 
@@ -57,7 +67,8 @@ Le format s’inspire de [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/
 - Première release publique avec installateur Windows Inno Setup.
 - Capture replay buffer NVIDIA NVENC, bibliothèque de clips et auto-clips killfeed.
 
-[Unreleased]: https://github.com/ilian21012005-bit/karu/compare/v1.1.4...HEAD
+[Unreleased]: https://github.com/ilian21012005-bit/karu/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/ilian21012005-bit/karu/compare/v1.1.4...v1.2.0
 [1.1.4]: https://github.com/ilian21012005-bit/karu/compare/v1.1.3...v1.1.4
 [1.1.3]: https://github.com/ilian21012005-bit/karu/compare/v1.1.2...v1.1.3
 [1.1.2]: https://github.com/ilian21012005-bit/karu/compare/v1.1.1...v1.1.2

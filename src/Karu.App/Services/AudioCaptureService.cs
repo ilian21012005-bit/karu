@@ -290,9 +290,8 @@ public sealed class AudioCaptureService : IDisposable
     }
 
     private static BufferedWaveProvider CreateBuffer(WaveFormat format) =>
-        new(format)
+        new(format, TimeSpan.FromSeconds(2))
         {
-            BufferDuration = TimeSpan.FromSeconds(2),
             DiscardOnBufferOverflow = true
         };
 

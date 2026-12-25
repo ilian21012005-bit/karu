@@ -21,7 +21,7 @@ public sealed class ReplayBufferService : IDisposable
     private Task? _audioPump;
     private Timer? _pruneTimer;
     private int _bufferSeconds;
-    private bool _disposed;
+    private int _disposed;
     private int _saving;
     private int _prunePaused;
     private int _stopping;
@@ -46,7 +46,7 @@ public sealed class ReplayBufferService : IDisposable
 
     public void SetBufferSeconds(int seconds)
     {
-        _bufferSeconds = Math.Clamp(seconds, AppConfig.MinBufferSeconds, AppConfig.MaxBufferSeconds);
+        Volatile.Write(ref _bufferSeconds, Math.Clamp(seconds, AppConfig.MinBufferSeconds, AppConfig.MaxBufferSeconds));
         PruneSegments();
     }
 
@@ -68,7 +68,7 @@ public sealed class ReplayBufferService : IDisposable
 
     public void ResumeFromPower()
     {
-        if (_disposed)
+        if (Volatile.Read(ref _disposed) != 0)
         {
             return;
         }
@@ -82,13 +82,14 @@ public sealed class ReplayBufferService : IDisposable
 
     public void Start()
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
 
         // Hors lock : tue les ffmpeg orphelins (même binaire) qui bloquent ddagrab / le pipe audio.
         ChildProcessJob.KillStaleFrom(_ffmpegPath);
 
         lock (_gate)
         {
+            ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
             if (IsRunning)
             {
                 return;
@@ -102,37 +103,75 @@ public sealed class ReplayBufferService : IDisposable
                 TryDelete(leftover);
             }
 
-            var args = FfmpegArgumentBuilder.BuildCaptureArgs(_segmentDirectory);
             var start = new ProcessStartInfo
             {
                 FileName = _ffmpegPath,
-                Arguments = args,
                 UseShellExecute = false,
                 RedirectStandardInput = true,
                 RedirectStandardError = true,
                 RedirectStandardOutput = true,
                 CreateNoWindow = true
             };
+            foreach (var arg in FfmpegArgumentBuilder.BuildCaptureArgumentList(_segmentDirectory))
+            {
+                start.ArgumentList.Add(arg);
+            }
 
-            _stderrTail.Clear();
-            _lastStderr = "";
-            _ffmpeg = Process.Start(start) ?? throw new InvalidOperationException("FFmpeg n'a pas démarré.");
-            ChildProcessJob.Assign(_ffmpeg);
-            _ffmpeg.EnableRaisingEvents = true;
-            _ffmpeg.Exited += OnFfmpegExited;
-            _ = DrainStderrAsync(_ffmpeg.StandardError);
-            _ = DrainAsync(_ffmpeg.StandardOutput);
+            lock (_stderrTail)
+            {
+                _stderrTail.Clear();
+                _lastStderr = "";
+            }
 
-            _audio = new AudioCaptureService();
-            _audio.Start();
-            _audioCts = new CancellationTokenSource();
-            var stdin = _ffmpeg.StandardInput.BaseStream;
-            _audioPump = Task.Run(() => PumpAudio(stdin, _audioCts.Token));
+            Process? ffmpeg = null;
+            AudioCaptureService? audio = null;
+            CancellationTokenSource? audioCts = null;
+            try
+            {
+                ffmpeg = Process.Start(start) ?? throw new InvalidOperationException("FFmpeg n'a pas démarré.");
+                ChildProcessJob.Assign(ffmpeg);
+                ffmpeg.EnableRaisingEvents = true;
+                ffmpeg.Exited += OnFfmpegExited;
+                _ = DrainStderrAsync(ffmpeg.StandardError);
+                _ = DrainAsync(ffmpeg.StandardOutput);
 
-            _pruneTimer = new Timer(_ => PruneSegments(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
-            IsRunning = true;
-            SetStatus("Buffer actif");
-            AppLog.WriteAlways("buffer started pid=" + _ffmpeg.Id);
+                audio = new AudioCaptureService();
+                audio.Start();
+                audioCts = new CancellationTokenSource();
+                var stdin = ffmpeg.StandardInput.BaseStream;
+                var token = audioCts.Token;
+
+                _ffmpeg = ffmpeg;
+                _audio = audio;
+                _audioCts = audioCts;
+                _audioPump = Task.Run(() => PumpAudio(ffmpeg, audio, stdin, token));
+
+                _pruneTimer = new Timer(_ => PruneSegments(), null, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(2));
+                IsRunning = true;
+                SetStatus("Buffer actif");
+                AppLog.WriteAlways("buffer started pid=" + ffmpeg.Id);
+            }
+            catch
+            {
+                try { audioCts?.Cancel(); } catch { /* ignore */ }
+                audioCts?.Dispose();
+                audio?.Dispose();
+                if (ffmpeg is not null)
+                {
+                    try { ffmpeg.Exited -= OnFfmpegExited; } catch { /* ignore */ }
+                    try { if (!ffmpeg.HasExited) ffmpeg.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                    ffmpeg.Dispose();
+                }
+
+                _ffmpeg = null;
+                _audio = null;
+                _audioCts = null;
+                _audioPump = null;
+                _pruneTimer?.Dispose();
+                _pruneTimer = null;
+                IsRunning = false;
+                throw;
+            }
         }
     }
 
@@ -255,6 +294,7 @@ public sealed class ReplayBufferService : IDisposable
             }
 
             var writing = files.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).LastOrDefault();
+            var bufferSec = Volatile.Read(ref _bufferSeconds);
             IReadOnlyList<string> selected;
             if (window is { } w)
             {
@@ -262,12 +302,12 @@ public sealed class ReplayBufferService : IDisposable
                 if (selected.Count == 0)
                 {
                     // Filet : fenêtrage trop strict / timestamps → buffer classique
-                    selected = SegmentRetention.FilesToSave(files, _bufferSeconds, writing);
+                    selected = SegmentRetention.FilesToSave(files, bufferSec, writing);
                 }
             }
             else
             {
-                selected = SegmentRetention.FilesToSave(files, _bufferSeconds, writing);
+                selected = SegmentRetention.FilesToSave(files, bufferSec, writing);
             }
 
             if (selected.Count == 0)
@@ -302,19 +342,35 @@ public sealed class ReplayBufferService : IDisposable
                 var concat = new ProcessStartInfo
                 {
                     FileName = _ffmpegPath,
-                    Arguments = FfmpegArgumentBuilder.BuildConcatArgs(listPath, output),
                     UseShellExecute = false,
                     RedirectStandardError = true,
                     RedirectStandardOutput = true,
                     CreateNoWindow = true
                 };
+                foreach (var arg in FfmpegArgumentBuilder.BuildConcatArgumentList(listPath, output))
+                {
+                    concat.ArgumentList.Add(arg);
+                }
 
                 using var process = Process.Start(concat)
                                     ?? throw new InvalidOperationException("FFmpeg concat n'a pas démarré.");
                 ChildProcessJob.Assign(process);
+                using var concatTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
                 var stderrTask = process.StandardError.ReadToEndAsync();
                 var stdoutTask = process.StandardOutput.ReadToEndAsync();
-                await process.WaitForExitAsync();
+                try
+                {
+                    await process.WaitForExitAsync(concatTimeout.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    try { if (!process.HasExited) process.Kill(entireProcessTree: true); } catch { /* ignore */ }
+                    try { if (File.Exists(output)) File.Delete(output); } catch { /* ignore */ }
+                    SaveFailed?.Invoke("Délai dépassé lors de la sauvegarde du clip.");
+                    AppLog.Write("concat timeout");
+                    return;
+                }
+
                 var stderr = await stderrTask;
                 _ = await stdoutTask;
                 if (process.ExitCode != 0 || !File.Exists(output))
@@ -351,12 +407,11 @@ public sealed class ReplayBufferService : IDisposable
 
     public void Dispose()
     {
-        if (_disposed)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
         {
             return;
         }
 
-        _disposed = true;
         Stop();
         try
         {
@@ -376,25 +431,27 @@ public sealed class ReplayBufferService : IDisposable
 
     private void OnFfmpegExited(object? sender, EventArgs e)
     {
-        if (_disposed || Volatile.Read(ref _stopping) != 0)
+        if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _stopping) != 0)
         {
             return;
         }
 
         var code = -1;
-        try { code = _ffmpeg?.ExitCode ?? -1; } catch { /* ignore */ }
+        try { code = (sender as Process)?.ExitCode ?? -1; } catch { /* ignore */ }
+        string stderrSnapshot;
         lock (_stderrTail)
         {
             _lastStderr = _stderrTail.ToString();
+            stderrSnapshot = _lastStderr;
         }
 
-        AppLog.WriteAlways("ffmpeg exited code=" + code + " " + _lastStderr);
+        AppLog.WriteAlways("ffmpeg exited code=" + code + " " + stderrSnapshot);
         ThreadPool.QueueUserWorkItem(_ => HandleUnexpectedFfmpegExit());
     }
 
     private void HandleUnexpectedFfmpegExit()
     {
-        if (_disposed || Volatile.Read(ref _stopping) != 0)
+        if (Volatile.Read(ref _disposed) != 0 || Volatile.Read(ref _stopping) != 0)
         {
             return;
         }
@@ -409,27 +466,33 @@ public sealed class ReplayBufferService : IDisposable
 
         try { Stop(); } catch { /* ignore */ }
 
-        if (!_disposed && !IsPausedForPower)
+        if (Volatile.Read(ref _disposed) == 0 && !IsPausedForPower)
         {
-            LastError = string.IsNullOrWhiteSpace(_lastStderr) ? "FFmpeg s'est arrêté." : _lastStderr.Trim();
+            string stderrSnapshot;
+            lock (_stderrTail)
+            {
+                stderrSnapshot = _lastStderr;
+            }
+
+            LastError = string.IsNullOrWhiteSpace(stderrSnapshot) ? "FFmpeg s'est arrêté." : stderrSnapshot.Trim();
             SetStatus("Capture interrompue");
             AppLog.WriteAlways("buffer unexpected stop: " + LastError);
         }
     }
 
-    private void PumpAudio(Stream stdin, CancellationToken token)
+    private void PumpAudio(Process ffmpeg, AudioCaptureService audio, Stream stdin, CancellationToken token)
     {
         var buffer = new byte[AudioChunkBytes];
-        while (!token.IsCancellationRequested && _audio is not null)
+        while (!token.IsCancellationRequested)
         {
             try
             {
-                if (_ffmpeg is { HasExited: true })
+                if (ffmpeg.HasExited)
                 {
                     break;
                 }
 
-                var read = _audio.Read(buffer, 0, buffer.Length);
+                var read = audio.Read(buffer, 0, buffer.Length);
                 if (read <= 0)
                 {
                     Array.Clear(buffer, 0, buffer.Length);
@@ -442,7 +505,9 @@ public sealed class ReplayBufferService : IDisposable
             {
                 LastError = ex.Message;
                 AppLog.WriteAlways("audio pump: " + ex.Message);
-                if (ex is IOException or ObjectDisposedException || _ffmpeg is { HasExited: true })
+                var exited = false;
+                try { exited = ffmpeg.HasExited; } catch { exited = true; }
+                if (ex is IOException or ObjectDisposedException || exited)
                 {
                     if (IsRunning && Volatile.Read(ref _stopping) == 0 && !IsPausedForPower)
                     {
@@ -478,7 +543,7 @@ public sealed class ReplayBufferService : IDisposable
             }
 
             var writing = files.OrderBy(path => path, StringComparer.OrdinalIgnoreCase).Last();
-            foreach (var doomed in SegmentRetention.FilesToDelete(files, _bufferSeconds, writing))
+            foreach (var doomed in SegmentRetention.FilesToDelete(files, Volatile.Read(ref _bufferSeconds), writing))
             {
                 TryDelete(doomed);
             }

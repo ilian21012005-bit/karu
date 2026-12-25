@@ -17,7 +17,16 @@ public static class PathSafety
             throw new ArgumentException("Chemin de dossier vide.", nameof(path));
         }
 
-        var full = Path.GetFullPath(path.Trim());
+        var trimmed = path.Trim();
+        foreach (var ch in trimmed)
+        {
+            if (char.IsControl(ch))
+            {
+                throw new ArgumentException("Caractère de contrôle interdit dans le chemin.", nameof(path));
+            }
+        }
+
+        var full = Path.GetFullPath(trimmed);
         if (full.IndexOfAny(Path.GetInvalidPathChars()) >= 0)
         {
             throw new ArgumentException("Chemin de dossier invalide.", nameof(path));
@@ -37,10 +46,8 @@ public static class PathSafety
         string candidate;
         try
         {
-            root = Path.GetFullPath(rootDirectory)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-            candidate = Path.GetFullPath(candidatePath)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            root = NormalizeForPrefix(ResolveExistingLinkTargets(Path.GetFullPath(rootDirectory)));
+            candidate = NormalizeForPrefix(ResolveExistingLinkTargets(Path.GetFullPath(candidatePath)));
         }
         catch
         {
@@ -52,8 +59,64 @@ public static class PathSafety
             return true;
         }
 
-        var prefix = root + Path.DirectorySeparatorChar;
+        var prefix = root.EndsWith(Path.DirectorySeparatorChar)
+            ? root
+            : root + Path.DirectorySeparatorChar;
         return candidate.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string NormalizeForPrefix(string fullPath)
+    {
+        if (fullPath.Length > 3)
+        {
+            return fullPath.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        }
+
+        return fullPath;
+    }
+
+    private static string ResolveExistingLinkTargets(string fullPath)
+    {
+        if (File.Exists(fullPath))
+        {
+            var target = File.ResolveLinkTarget(fullPath, returnFinalTarget: true);
+            return target is not null ? Path.GetFullPath(target.FullName) : fullPath;
+        }
+
+        if (Directory.Exists(fullPath))
+        {
+            var target = Directory.ResolveLinkTarget(fullPath, returnFinalTarget: true);
+            return target is not null ? Path.GetFullPath(target.FullName) : fullPath;
+        }
+
+        // Si le chemin final n'existe pas encore, résoudre les liens symboliques sur l'ancêtre existant le plus proche.
+        var pending = new Stack<string>();
+        var current = fullPath;
+        while (!string.IsNullOrEmpty(current) && !Directory.Exists(current) && !File.Exists(current))
+        {
+            var parent = Path.GetDirectoryName(current);
+            if (string.IsNullOrEmpty(parent) || string.Equals(parent, current, StringComparison.OrdinalIgnoreCase))
+            {
+                return fullPath;
+            }
+
+            pending.Push(Path.GetFileName(current));
+            current = parent;
+        }
+
+        if (Directory.Exists(current))
+        {
+            var target = Directory.ResolveLinkTarget(current, returnFinalTarget: true);
+            var resolved = target is not null ? Path.GetFullPath(target.FullName) : current;
+            while (pending.Count > 0)
+            {
+                resolved = Path.Combine(resolved, pending.Pop());
+            }
+
+            return Path.GetFullPath(resolved);
+        }
+
+        return fullPath;
     }
 
     public static void EnsureUnderRoot(string rootDirectory, string candidatePath, string paramName = "path")
@@ -80,12 +143,45 @@ public static class PathSafety
             trimmed = trimmed[..64].TrimEnd('.', ' ');
         }
 
-        if (ReservedNames.Contains(trimmed))
+        var stem = trimmed.Split('.', 2)[0].TrimEnd(' ', '\t');
+        if (ReservedNames.Contains(trimmed) || ReservedNames.Contains(stem))
         {
             trimmed = "_" + trimmed;
         }
 
         return trimmed;
+    }
+
+    public static bool IsTrustedGitHubReleaseUrl(string? url, string owner, string repo)
+    {
+        if (string.IsNullOrWhiteSpace(url) ||
+            string.IsNullOrWhiteSpace(owner) ||
+            string.IsNullOrWhiteSpace(repo))
+        {
+            return false;
+        }
+
+        if (!Uri.TryCreate(url.Trim(), UriKind.Absolute, out var uri))
+        {
+            return false;
+        }
+
+        if (!string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        if (!string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase) ||
+            !uri.IsDefaultPort ||
+            !string.IsNullOrEmpty(uri.UserInfo))
+        {
+            return false;
+        }
+
+        var expectedPrefix = $"/{owner}/{repo}/releases";
+        var path = uri.AbsolutePath;
+        return string.Equals(path, expectedPrefix, StringComparison.OrdinalIgnoreCase)
+               || path.StartsWith(expectedPrefix + "/", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool TryEnsureWritableDirectory(string path, out string fullPath, out string? error)

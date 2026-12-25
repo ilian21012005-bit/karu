@@ -35,12 +35,15 @@ public static class NvencProbe
         var start = new ProcessStartInfo
         {
             FileName = ffmpegPath,
-            Arguments = FfmpegArgumentBuilder.BuildNvencProbeArgs(),
             UseShellExecute = false,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             CreateNoWindow = true
         };
+        foreach (var arg in FfmpegArgumentBuilder.BuildNvencProbeArgumentList())
+        {
+            start.ArgumentList.Add(arg);
+        }
 
         using var process = Process.Start(start);
         if (process is null)

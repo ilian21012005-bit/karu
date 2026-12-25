@@ -127,13 +127,17 @@ internal static class ChildProcessJob
     {
         try
         {
-            using var kill = Process.Start(new ProcessStartInfo
+            var taskkill = Path.Combine(Environment.SystemDirectory, "taskkill.exe");
+            var psi = new ProcessStartInfo
             {
-                FileName = "taskkill",
-                Arguments = $"/F /PID {pid}",
+                FileName = File.Exists(taskkill) ? taskkill : "taskkill.exe",
                 CreateNoWindow = true,
                 UseShellExecute = false
-            });
+            };
+            psi.ArgumentList.Add("/F");
+            psi.ArgumentList.Add("/PID");
+            psi.ArgumentList.Add(pid.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            using var kill = Process.Start(psi);
             kill?.WaitForExit(3000);
         }
         catch

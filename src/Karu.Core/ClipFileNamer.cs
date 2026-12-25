@@ -19,6 +19,11 @@ public static class ClipFileNamer
     public static string MakeFileName(DateTime when, string gameHint = "Valorant")
     {
         var hint = SanitizeFileToken(string.IsNullOrWhiteSpace(gameHint) ? "Clip" : gameHint.Trim());
+        if (string.IsNullOrEmpty(hint))
+        {
+            hint = "Clip";
+        }
+
         return $"{hint}_{when:yyyy-MM-dd_HH-mm-ss}.mp4";
     }
 
@@ -27,7 +32,9 @@ public static class ClipFileNamer
 
     public static string MakeFullPath(string directory, DateTime when, string gameHint = "Valorant")
     {
-        var path = Path.Combine(directory, MakeFileName(when, gameHint));
+        var normDir = PathSafety.NormalizeDirectory(directory);
+        var path = Path.Combine(normDir, MakeFileName(when, gameHint));
+        PathSafety.EnsureUnderRoot(normDir, path, nameof(gameHint));
         if (!File.Exists(path))
         {
             return path;
@@ -68,6 +75,19 @@ public static class ClipFileNamer
             hint = hint.Replace(c, '_');
         }
 
-        return hint.Replace(' ', '_');
+        hint = hint.Replace('/', '_').Replace('\\', '_').Replace(' ', '_');
+        hint = hint.Replace("..", "_", StringComparison.Ordinal);
+        hint = hint.Trim('.', '_');
+        if (hint.Length > 64)
+        {
+            hint = hint[..64].TrimEnd('.', '_');
+        }
+
+        if (hint.Length == 0)
+        {
+            return "";
+        }
+
+        return PathSafety.SanitizeFolderName(hint);
     }
 }

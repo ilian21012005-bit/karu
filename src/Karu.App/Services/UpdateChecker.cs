@@ -2,6 +2,7 @@ using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Reflection;
 using System.Text.Json;
+using Karu.Core;
 
 namespace Karu.App.Services;
 
@@ -52,7 +53,10 @@ public static class UpdateChecker
             using var doc = await JsonDocument.ParseAsync(stream, cancellationToken: cancellationToken).ConfigureAwait(false);
             var root = doc.RootElement;
             var tag = root.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() : null;
-            var htmlUrl = root.TryGetProperty("html_url", out var urlEl) ? urlEl.GetString() : null;
+            var rawHtmlUrl = root.TryGetProperty("html_url", out var urlEl) ? urlEl.GetString() : null;
+            var htmlUrl = PathSafety.IsTrustedGitHubReleaseUrl(rawHtmlUrl, GitHubOwner, GitHubRepo)
+                ? rawHtmlUrl
+                : null;
             var latest = NormalizeVersion(tag);
             if (string.IsNullOrWhiteSpace(latest))
             {

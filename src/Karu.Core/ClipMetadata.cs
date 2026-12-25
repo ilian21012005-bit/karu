@@ -95,7 +95,27 @@ public static class ClipMetadataStore
             }
         }
 
-        File.WriteAllText(sidecar, JsonSerializer.Serialize(metadata, JsonOptions));
+        var json = JsonSerializer.Serialize(metadata, JsonOptions);
+        var temp = $"{sidecar}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temp, json);
+            File.Move(temp, sidecar, overwrite: true);
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temp))
+                {
+                    File.Delete(temp);
+                }
+            }
+            catch
+            {
+                // ignore
+            }
+        }
     }
 
     public static void DeleteSidecar(string videoPath)

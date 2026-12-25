@@ -513,7 +513,8 @@ public partial class MainWindow : Window
         UpdateInfoText.Text = "Vérification…";
         var result = await UpdateChecker.CheckLatestAsync();
         UpdateInfoText.Text = result.Message ?? "";
-        if (result.UpdateAvailable && !string.IsNullOrWhiteSpace(result.ReleaseUrl))
+        if (result.UpdateAvailable &&
+            PathSafety.IsTrustedGitHubReleaseUrl(result.ReleaseUrl, UpdateChecker.GitHubOwner, UpdateChecker.GitHubRepo))
         {
             var ask = MessageBox.Show(
                 result.Message + "\n\nOuvrir la page de téléchargement ?",
@@ -522,7 +523,7 @@ public partial class MainWindow : Window
                 MessageBoxImage.Information);
             if (ask == MessageBoxResult.Yes)
             {
-                Process.Start(new ProcessStartInfo(result.ReleaseUrl) { UseShellExecute = true });
+                Process.Start(new ProcessStartInfo(result.ReleaseUrl!) { UseShellExecute = true });
             }
         }
     }
@@ -1523,16 +1524,25 @@ public partial class MainWindow : Window
 
     private void RevealClip_OnClick(object sender, RoutedEventArgs e)
     {
-        if (ClipList.SelectedItem is not ClipListItem item || !File.Exists(item.Metadata.VideoPath))
+        if (ClipList.SelectedItem is not ClipListItem item ||
+            !PathSafety.IsUnderRoot(_directory, item.Metadata.VideoPath) ||
+            !File.Exists(item.Metadata.VideoPath))
         {
             return;
         }
 
+        var fullPath = Path.GetFullPath(item.Metadata.VideoPath);
+        if (fullPath.Contains('"') || fullPath.Any(char.IsControl))
+        {
+            return;
+        }
+
+        // explorer.exe exige /select,"<chemin>" (ArgumentList mettrait les guillemets autour de /select, aussi et casserait les espaces).
         Process.Start(new ProcessStartInfo
         {
-            FileName = "explorer.exe",
-            Arguments = $"/select,\"{item.Metadata.VideoPath}\"",
-            UseShellExecute = true
+            FileName = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe"),
+            Arguments = $"/select,\"{fullPath}\"",
+            UseShellExecute = false
         });
     }
 
@@ -1805,6 +1815,11 @@ public partial class MainWindow : Window
     private void OpenFolder_OnClick(object sender, RoutedEventArgs e)
     {
         var path = (FolderList.SelectedItem as FolderListItem)?.Folder.FullPath ?? _directory;
+        if (!PathSafety.IsUnderRoot(_directory, path))
+        {
+            return;
+        }
+
         Directory.CreateDirectory(path);
         Process.Start(new ProcessStartInfo
         {

@@ -49,12 +49,9 @@ public sealed class ThumbnailService : IDisposable
             videoPath,
             _ => new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously));
         Enqueue(videoPath);
-        if (cancellationToken.CanBeCanceled)
-        {
-            cancellationToken.Register(() => tcs.TrySetCanceled(cancellationToken));
-        }
-
-        return tcs.Task;
+        return cancellationToken.CanBeCanceled
+            ? tcs.Task.WaitAsync(cancellationToken)
+            : tcs.Task;
     }
 
     public Task<string?> GenerateHeroAsync(string videoPath)
@@ -64,7 +61,16 @@ public sealed class ThumbnailService : IDisposable
             return Task.FromResult<string?>(null);
         }
 
-        return _heroJobs.GetOrAdd(videoPath, path => Task.Run(() => GenerateHero(path)));
+        return _heroJobs.GetOrAdd(videoPath, path => Task.Run(() =>
+        {
+            var res = GenerateHero(path);
+            if (res is null)
+            {
+                _heroJobs.TryRemove(path, out _);
+            }
+
+            return res;
+        }));
     }
 
     private string? GenerateHero(string videoPath)
@@ -86,12 +92,14 @@ public sealed class ThumbnailService : IDisposable
             var start = new ProcessStartInfo
             {
                 FileName = _ffmpegPath,
-                Arguments = "-hide_banner -loglevel error -y " +
-                            $"-i \"{videoPath}\" -an -frames:v 1 -vf \"scale=960:-2\" -q:v 3 \"{temporaryThumbnail}\"",
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardError = true
             };
+            foreach (var arg in FfmpegArgumentBuilder.BuildThumbnailArgumentList(videoPath, temporaryThumbnail, width: 960, height: -2, quality: 3))
+            {
+                start.ArgumentList.Add(arg);
+            }
 
             using var process = Process.Start(start);
             if (process is null)
@@ -102,12 +110,14 @@ public sealed class ThumbnailService : IDisposable
             Attach(process);
             try
             {
-                _ = process.StandardError.ReadToEnd();
+                var stderrTask = process.StandardError.ReadToEndAsync();
                 if (!process.WaitForExit(30_000))
                 {
                     try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
                     return null;
                 }
+
+                _ = stderrTask.GetAwaiter().GetResult();
             }
             finally
             {
@@ -307,18 +317,17 @@ public sealed class ThumbnailService : IDisposable
                 ClipArtifactPaths.EnsureMetaDirectory(videoPath);
                 ClipArtifactPaths.MigrateLegacyIfNeeded(videoPath);
 
-                var args =
-                    "-hide_banner -loglevel error -y " +
-                    $"-i \"{videoPath}\" -an -frames:v 1 -vf \"scale=320:-1\" -q:v 4 \"{thumb}\"";
-
                 var start = new ProcessStartInfo
                 {
                     FileName = _ffmpegPath,
-                    Arguments = args,
                     UseShellExecute = false,
                     CreateNoWindow = true,
                     RedirectStandardError = true
                 };
+                foreach (var arg in FfmpegArgumentBuilder.BuildThumbnailArgumentList(videoPath, thumb, width: 320, height: -1, quality: 4))
+                {
+                    start.ArgumentList.Add(arg);
+                }
 
                 using var process = Process.Start(start);
                 if (process is null)
@@ -332,7 +341,7 @@ public sealed class ThumbnailService : IDisposable
                 string stderr;
                 try
                 {
-                    stderr = process.StandardError.ReadToEnd();
+                    var stderrTask = process.StandardError.ReadToEndAsync();
                     if (!process.WaitForExit(30_000))
                     {
                         try { process.Kill(entireProcessTree: true); } catch { /* ignore */ }
@@ -341,6 +350,8 @@ public sealed class ThumbnailService : IDisposable
                         AppLog.Write("thumb timeout: " + videoPath);
                         return;
                     }
+
+                    stderr = stderrTask.GetAwaiter().GetResult();
                 }
                 finally
                 {

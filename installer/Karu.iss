@@ -2,7 +2,7 @@
 ; Compile via tools/build-installer.ps1 ou GitHub Actions.
 
 #ifndef AppVersion
-  #define AppVersion "1.1.4"
+  #define AppVersion "1.2.0"
 #endif
 
 #ifndef PublishDir
